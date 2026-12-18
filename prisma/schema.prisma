@@ -56,9 +56,15 @@ model Order {
   items       Json
   totalPrice  Float
 
-  // PayPal
+  // PayPal (vecchia cassa, fino al 18/12/2026)
   paypalOrderId String?
   paypalStatus  String?
+
+  // Stripe (dal 18/12/2026): sessione di checkout, lingua del sito al
+  // momento dell'acquisto (per la mail) e quando il PDF e' partito.
+  stripeSessionId String?
+  lingua          String?
+  consegnatoAt    DateTime?
 
   createdAt   DateTime @default(now())
   status      String   @default("pending") // pending, completed, cancelled

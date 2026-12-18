@@ -1,6 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // 18/12/2026: i PDF delle schede pronte stanno in schede-pronte/, fuori da
+  // public/ (prima si scaricavano gratis). Le funzioni che li allegano alla
+  // mail devono portarseli dietro su Vercel.
+  outputFileTracingIncludes: {
+    "/api/shop/conferma": ["./schede-pronte/**/*"],
+    "/api/stripe/webhook": ["./schede-pronte/**/*"],
+    "/api/admin/ordini/[id]/pdf": ["./schede-pronte/**/*"],
+  },
   images: {
     // 90 serve alla foto dell'hero: a 75 le facce escono impastate.
     qualities: [75, 90],

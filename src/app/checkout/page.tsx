@@ -1,175 +1,147 @@
 "use client";
 
-import { useState } from "react";
+/*
+  Cassa delle schede pronte, rifatta il 18/12/2026.
+
+  Prima: bottone PayPal nel browser, poi il browser diceva al server "pagato"
+  e il server mandava il PDF. Prezzo e stato venivano dal browser.
+  Ora: il modulo manda nome, email e consensi a /api/shop/checkout; il server
+  prende i prezzi dal listino (src/lib/schede-pronte.ts) e apre la cassa
+  Stripe. Il PDF parte solo quando Stripe conferma il pagamento.
+
+  Cambiato anche:
+  - niente "MwSt. enthalten": Angelo e' Kleinunternehmer (§ 19 UStG), e il
+    conto era pure sbagliato (25 x 0,19 invece di 25 / 1,19 x 0,19);
+  - niente telefono e indirizzo: per un PDF via mail non servono (DSGVO);
+  - terza casella obbligatoria: consenso a ricevere il PDF subito, con cui
+    il recesso decade (§ 356 Abs. 5 BGB);
+  - bottone "Zahlungspflichtig bestellen" (§ 312j Abs. 3 BGB);
+  - tolta la "Geld-zurück-Garantie": con il recesso che decade non vale.
+*/
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
-import PayPalProvider from "@/components/PayPalProvider";
-import PayPalButton from "@/components/PayPalButton";
+import { schedaDa, inVendita, euro } from "@/lib/schede-pronte";
+
+const campo =
+  "w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors";
 
 export default function Checkout() {
-  const { items, totalPrice, clearCart } = useCart();
+  const { items, removeItem } = useCart();
   const { language } = useLanguage();
-  const [formData, setFormData] = useState({
-    firstName: "",
-    lastName: "",
+  const de = language === "de";
+  const lingua = de ? "de" : "it";
+
+  const [form, setForm] = useState({
+    nome: "",
+    cognome: "",
     email: "",
-    phone: "",
-    address: "",
-    city: "",
-    postalCode: "",
-    country: language === 'de' ? "Deutschland" : "Germania",
-    acceptTerms: false,
-    acceptPrivacy: false,
+    agb: false,
+    privacy: false,
+    recesso: false,
   });
-  const [orderComplete, setOrderComplete] = useState(false);
-  const [formValid, setFormValid] = useState(false);
+  const [invio, setInvio] = useState(false);
+  const [errore, setErrore] = useState<string | null>(null);
+  const [annullato, setAnnullato] = useState(false);
 
-  // Translations
+  // Il carrello sta nel browser: una scheda che non e' (piu') in vendita esce.
+  const schede = items.map((i) => schedaDa(i.id)).filter(inVendita);
+  const totale = schede.reduce((t, s) => t + s.prezzo, 0);
+
+  useEffect(() => {
+    items.filter((i) => !inVendita(schedaDa(i.id))).forEach((i) => removeItem(i.id));
+  }, [items, removeItem]);
+
+  useEffect(() => {
+    setAnnullato(new URLSearchParams(window.location.search).get("annullato") === "1");
+  }, []);
+
   const t = {
-    checkoutTitle: language === 'de' ? 'Checkout' : 'Checkout',
-    billingTitle: language === 'de' ? 'Rechnungsdaten' : 'Dati di Fatturazione',
-    orderSummary: language === 'de' ? 'Bestellübersicht' : 'Riepilogo Ordine',
-
-    labelFirstName: language === 'de' ? 'Vorname *' : 'Nome *',
-    labelLastName: language === 'de' ? 'Nachname *' : 'Cognome *',
-    labelEmail: language === 'de' ? 'E-Mail *' : 'Email *',
-    labelPhone: language === 'de' ? 'Telefon' : 'Telefono',
-    labelAddress: language === 'de' ? 'Adresse' : 'Indirizzo',
-    labelCity: language === 'de' ? 'Stadt' : 'Città',
-    labelPostalCode: language === 'de' ? 'PLZ' : 'CAP',
-
-    acceptTerms1: language === 'de' ? 'Ich akzeptiere die ' : 'Accetto i ',
-    acceptTermsLink: language === 'de' ? 'AGB' : 'Termini e Condizioni',
-    acceptPrivacy1: language === 'de' ? 'Ich habe die ' : 'Ho letto e accetto la ',
-    acceptPrivacyLink: language === 'de' ? 'Datenschutzerklärung' : 'Privacy Policy',
-    acceptPrivacy2: language === 'de' ? ' gelesen und akzeptiert' : '',
-
-    quantity: language === 'de' ? 'Menge' : 'Quantità',
-    subtotal: language === 'de' ? 'Zwischensumme' : 'Subtotale',
-    vatIncluded: language === 'de' ? 'MwSt. enthalten' : 'IVA inclusa',
-    total: language === 'de' ? 'Gesamt' : 'Totale',
-
-    payWithPaypal: language === 'de' ? 'Mit PayPal bezahlen' : 'Paga con PayPal',
-    paypalNote: language === 'de'
-      ? 'Sichere Zahlung über PayPal. Sie können mit Kreditkarte oder PayPal-Konto bezahlen.'
-      : 'Pagamento sicuro tramite PayPal. Puoi pagare con carta di credito o conto PayPal.',
-    fillRequired: language === 'de'
-      ? 'Füllen Sie die Pflichtfelder (Vorname, Nachname, E-Mail) aus und akzeptieren Sie die Bedingungen, um fortzufahren'
-      : 'Compila i campi obbligatori (Nome, Cognome, Email) e accetta i termini per procedere al pagamento',
-    guarantee: language === 'de'
-      ? '14-Tage-Geld-zurück-Garantie'
-      : 'Garanzia soddisfatti o rimborsati entro 14 giorni',
-
-    // Order Complete
-    paymentComplete: language === 'de' ? 'Zahlung Abgeschlossen!' : 'Pagamento Completato!',
-    thankYou: language === 'de'
-      ? 'Vielen Dank für Ihren Kauf! Sie erhalten in Kürze eine Bestätigungs-E-Mail. Ich werde Sie innerhalb von 24 Stunden kontaktieren, um Ihre Reise zu beginnen.'
-      : 'Grazie per il tuo acquisto! Riceverai una email di conferma a breve. Ti contatterò entro 24 ore per iniziare il tuo percorso.',
-    backToHome: language === 'de' ? 'Zurück zur Startseite' : 'Torna alla Home',
-
-    // Empty Cart
-    emptyCart: language === 'de' ? 'Dein Warenkorb ist leer' : 'Il tuo carrello è vuoto',
-    emptyCartDesc: language === 'de'
-      ? 'Füge Leistungen zum Warenkorb hinzu, um mit dem Kauf fortzufahren.'
-      : 'Aggiungi dei servizi al carrello per procedere con l\'acquisto.',
-    discoverServices: language === 'de' ? 'Leistungen Entdecken' : 'Scopri i Servizi',
-
-    // Errors
-    paymentError: language === 'de'
-      ? 'Bei der Zahlung ist ein Fehler aufgetreten. Bitte versuchen Sie es erneut.'
-      : 'Si è verificato un errore durante il pagamento. Riprova.',
+    titolo: de ? "Kasse" : "Cassa",
+    dati: de ? "Deine Daten" : "I tuoi dati",
+    riepilogo: de ? "Deine Bestellung" : "Il tuo ordine",
+    nome: de ? "Vorname *" : "Nome *",
+    cognome: de ? "Nachname *" : "Cognome *",
+    email: de ? "E-Mail *" : "Email *",
+    emailNota: de ? "An diese Adresse schicken wir dir den Plan als PDF." : "A questo indirizzo ti mandiamo la scheda in PDF.",
+    agb1: de ? "Ich akzeptiere die " : "Accetto i ",
+    agbLink: de ? "AGB" : "Termini e condizioni",
+    privacy1: de ? "Ich habe die " : "Ho letto l'",
+    privacyLink: de ? "Datenschutzerklärung" : "informativa privacy",
+    privacy2: de ? " gelesen." : ".",
+    recesso: de
+      ? "Ich möchte den Plan sofort per E-Mail bekommen und stimme ausdrücklich zu, dass FitPrimo vor Ablauf der Widerrufsfrist mit der Ausführung des Vertrags beginnt. Mir ist bekannt, dass ich dadurch mein Widerrufsrecht verliere. "
+      : "Voglio ricevere subito la scheda via email e acconsento espressamente che FitPrimo inizi l'esecuzione del contratto prima della fine del periodo di recesso. So che in questo modo perdo il diritto di recesso. ",
+    recessoLink: de ? "Widerrufsbelehrung" : "Informativa sul recesso",
+    totale: de ? "Gesamt" : "Totale",
+    iva: de
+      ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."
+      : "Nessuna IVA: piccola impresa ai sensi del § 19 UStG tedesco.",
+    bottone: de ? "Zahlungspflichtig bestellen" : "Ordine con obbligo di pagamento",
+    attendi: de ? "Einen Moment…" : "Un momento…",
+    nota: de
+      ? "Du zahlst sicher über Stripe, mit Karte oder einer anderen angebotenen Zahlungsart. Gleich nach der Zahlung kommt der Plan per E-Mail."
+      : "Paghi in sicurezza tramite Stripe, con carta o un altro metodo proposto. Subito dopo il pagamento la scheda arriva via email.",
+    manca: de
+      ? "Bitte Vorname, Nachname und E-Mail ausfüllen und alle drei Häkchen setzen."
+      : "Compila nome, cognome ed email e spunta tutte e tre le caselle.",
+    annullato: de
+      ? "Die Zahlung wurde abgebrochen. Dein Warenkorb ist noch da."
+      : "Il pagamento e' stato annullato. Il carrello e' ancora qui.",
+    errore: de
+      ? "Die Kasse ist gerade nicht erreichbar. Bitte versuch es gleich noch einmal."
+      : "La cassa non risponde. Riprova tra poco.",
+    vuoto: de ? "Dein Warenkorb ist leer" : "Il tuo carrello è vuoto",
+    vuotoTesto: de
+      ? "Die fertigen Trainingspläne findest du bei den Leistungen."
+      : "Le schede pronte le trovi nella pagina dei servizi.",
+    vaiServizi: de ? "Zu den Trainingsplänen" : "Vai alle schede",
   };
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value, type } = e.target;
-    const newFormData = {
-      ...formData,
-      [name]: type === "checkbox" ? (e.target as HTMLInputElement).checked : value,
-    };
-    setFormData(newFormData);
+  const valido =
+    form.nome.trim() !== "" &&
+    form.cognome.trim() !== "" &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim()) &&
+    form.agb &&
+    form.privacy &&
+    form.recesso;
 
-    // Check if form is valid for PayPal
-    const isValid =
-      newFormData.firstName.trim() !== "" &&
-      newFormData.lastName.trim() !== "" &&
-      newFormData.email.trim() !== "" &&
-      newFormData.acceptTerms &&
-      newFormData.acceptPrivacy;
-    setFormValid(isValid);
+  const cambia = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value, type, checked } = e.target;
+    setForm((f) => ({ ...f, [name]: type === "checkbox" ? checked : value }));
+    setErrore(null);
   };
 
-  const handlePaymentSuccess = async (details: Record<string, unknown>) => {
-    console.log("Payment successful:", details);
-
-    // Salva l'ordine nel database
+  async function ordina(e: React.FormEvent) {
+    e.preventDefault();
+    if (!valido || invio || !schede.length) return;
+    setInvio(true);
+    setErrore(null);
     try {
-      await fetch("/api/orders", {
+      const r = await fetch("/api/shop/checkout", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          email: formData.email,
-          phone: formData.phone || null,
-          address: formData.address || null,
-          city: formData.city || null,
-          postalCode: formData.postalCode || null,
-          country: formData.country,
-          items: items.map(item => ({
-            id: item.id,
-            name: item.name,
-            variant: item.variant,
-            price: item.price,
-            quantity: item.quantity,
-          })),
-          totalPrice,
-          paypalOrderId: (details as { id?: string }).id || null,
-          paypalStatus: "COMPLETED",
+          nome: form.nome,
+          cognome: form.cognome,
+          email: form.email,
+          lingua,
+          prodotti: schede.map((s) => s.id),
+          consensi: { agb: form.agb, privacy: form.privacy, recesso: form.recesso },
         }),
       });
-    } catch (error) {
-      console.error("Error saving order:", error);
+      const dati = await r.json().catch(() => ({}));
+      if (!r.ok || !dati.url) throw new Error(dati.error || "cassa");
+      window.location.href = dati.url;
+    } catch {
+      setErrore(t.errore);
+      setInvio(false);
     }
-
-    setOrderComplete(true);
-    clearCart();
-  };
-
-  const handlePaymentError = (error: unknown) => {
-    console.error("Payment error:", error);
-    alert(t.paymentError);
-  };
-
-  if (orderComplete) {
-    return (
-      <div className="min-h-screen bg-background pt-32 pb-20">
-        <div className="max-w-2xl mx-auto px-4 text-center">
-          <div className="bg-surface border border-line rounded-lg p-12">
-            <div className="w-20 h-20 border-2 border-gold rounded-full flex items-center justify-center mx-auto mb-6">
-              <svg className="w-10 h-10 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-              </svg>
-            </div>
-            <h1 className="text-3xl fp-titolo text-ink mb-4">{t.paymentComplete}</h1>
-            <p className="text-ink/70 mb-8">
-              {t.thankYou}
-            </p>
-            <Link
-              href="/"
-              className="fp-btn"
-            >
-              {t.backToHome}
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
   }
 
-  if (items.length === 0) {
+  if (schede.length === 0) {
     return (
       <div className="min-h-screen bg-background pt-32 pb-20">
         <div className="max-w-2xl mx-auto px-4 text-center">
@@ -177,15 +149,10 @@ export default function Checkout() {
             <svg className="w-20 h-20 mx-auto text-ink/30 mb-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
             </svg>
-            <h1 className="text-3xl fp-titolo text-ink mb-4">{t.emptyCart}</h1>
-            <p className="text-ink/70 mb-8">
-              {t.emptyCartDesc}
-            </p>
-            <Link
-              href="/servizi"
-              className="fp-btn"
-            >
-              {t.discoverServices}
+            <h1 className="text-3xl fp-titolo text-ink mb-4">{t.vuoto}</h1>
+            <p className="text-ink/70 mb-8">{t.vuotoTesto}</p>
+            <Link href="/servizi" className="fp-btn">
+              {t.vaiServizi}
             </Link>
           </div>
         </div>
@@ -196,211 +163,104 @@ export default function Checkout() {
   return (
     <div className="min-h-screen bg-background pt-32 pb-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h1 className="text-3xl md:text-4xl fp-titolo text-ink mb-8 text-center">
-          {t.checkoutTitle}
-        </h1>
+        <h1 className="text-3xl md:text-4xl fp-titolo text-ink mb-8 text-center">{t.titolo}</h1>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-          {/* Form */}
+        {annullato && (
+          <p className="mx-auto mb-8 max-w-2xl rounded-md border border-line bg-surface p-4 text-center text-sm text-ink/70">
+            {t.annullato}
+          </p>
+        )}
+
+        <form onSubmit={ordina} className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+          {/* Dati */}
           <div className="bg-surface border border-line rounded-lg p-8">
-            <h2 className="text-xl fp-titolo text-ink mb-6">{t.billingTitle}</h2>
+            <h2 className="text-xl fp-titolo text-ink mb-6">{t.dati}</h2>
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelFirstName}</label>
-                  <input
-                    type="text"
-                    name="firstName"
-                    required
-                    value={formData.firstName}
-                    onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                  />
+                  <label htmlFor="nome" className="block text-sm font-medium text-ink/80 mb-2">{t.nome}</label>
+                  <input id="nome" type="text" name="nome" autoComplete="given-name" required maxLength={60} value={form.nome} onChange={cambia} className={campo} />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelLastName}</label>
-                  <input
-                    type="text"
-                    name="lastName"
-                    required
-                    value={formData.lastName}
-                    onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                  />
+                  <label htmlFor="cognome" className="block text-sm font-medium text-ink/80 mb-2">{t.cognome}</label>
+                  <input id="cognome" type="text" name="cognome" autoComplete="family-name" required maxLength={60} value={form.cognome} onChange={cambia} className={campo} />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelEmail}</label>
-                <input
-                  type="email"
-                  name="email"
-                  required
-                  value={formData.email}
-                  onChange={handleChange}
-                  className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelPhone}</label>
-                <input
-                  type="tel"
-                  name="phone"
-                  value={formData.phone}
-                  onChange={handleChange}
-                  className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelAddress}</label>
-                <input
-                  type="text"
-                  name="address"
-                  value={formData.address}
-                  onChange={handleChange}
-                  className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelCity}</label>
-                  <input
-                    type="text"
-                    name="city"
-                    value={formData.city}
-                    onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-ink/80 mb-2">{t.labelPostalCode}</label>
-                  <input
-                    type="text"
-                    name="postalCode"
-                    value={formData.postalCode}
-                    onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-md bg-elevated border border-line text-ink focus:border-gold outline-none transition-colors"
-                  />
-                </div>
+                <label htmlFor="email" className="block text-sm font-medium text-ink/80 mb-2">{t.email}</label>
+                <input id="email" type="email" name="email" autoComplete="email" required maxLength={120} value={form.email} onChange={cambia} className={campo} />
+                <p className="mt-2 text-xs text-ink/55">{t.emailNota}</p>
               </div>
 
               <div className="border-t border-line pt-6 space-y-4">
-                <label className="flex items-start space-x-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    name="acceptTerms"
-                    checked={formData.acceptTerms}
-                    onChange={handleChange}
-                    className="mt-1 w-5 h-5 rounded border-line bg-elevated accent-[#e30613]"
-                  />
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" name="agb" checked={form.agb} onChange={cambia} className="mt-1 w-5 h-5 shrink-0 rounded border-line bg-elevated accent-[#e30613]" />
                   <span className="text-sm text-ink/70">
-                    {t.acceptTerms1}
-                    <Link href="/termini" className="text-gold hover:text-gold-soft">
-                      {t.acceptTermsLink}
-                    </Link>{" "}
-                    *
+                    {t.agb1}
+                    <Link href="/termini" target="_blank" className="text-gold hover:text-gold-soft">{t.agbLink}</Link> *
                   </span>
                 </label>
 
-                <label className="flex items-start space-x-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    name="acceptPrivacy"
-                    checked={formData.acceptPrivacy}
-                    onChange={handleChange}
-                    className="mt-1 w-5 h-5 rounded border-line bg-elevated accent-[#e30613]"
-                  />
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" name="privacy" checked={form.privacy} onChange={cambia} className="mt-1 w-5 h-5 shrink-0 rounded border-line bg-elevated accent-[#e30613]" />
                   <span className="text-sm text-ink/70">
-                    {t.acceptPrivacy1}
-                    <Link href="/privacy" className="text-gold hover:text-gold-soft">
-                      {t.acceptPrivacyLink}
-                    </Link>
-                    {t.acceptPrivacy2}{" "}
-                    *
+                    {t.privacy1}
+                    <Link href="/privacy" target="_blank" className="text-gold hover:text-gold-soft">{t.privacyLink}</Link>
+                    {t.privacy2} *
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="checkbox" name="recesso" checked={form.recesso} onChange={cambia} className="mt-1 w-5 h-5 shrink-0 rounded border-line bg-elevated accent-[#e30613]" />
+                  <span className="text-sm text-ink/70">
+                    {t.recesso}
+                    <Link href="/termini#widerruf" target="_blank" className="text-gold hover:text-gold-soft">{t.recessoLink}</Link> *
                   </span>
                 </label>
               </div>
-
             </div>
           </div>
 
-          {/* Order Summary */}
+          {/* Riepilogo */}
           <div>
-            <div className="bg-surface border border-line rounded-lg p-8 sticky top-32">
-              <h2 className="text-xl fp-titolo text-ink mb-6">{t.orderSummary}</h2>
+            <div className="bg-surface border border-line rounded-lg p-8 lg:sticky lg:top-32">
+              <h2 className="text-xl fp-titolo text-ink mb-6">{t.riepilogo}</h2>
 
               <div className="space-y-4 mb-6">
-                {items.map((item) => (
-                  <div key={item.id} className="flex justify-between items-start pb-4 border-b border-line">
+                {schede.map((s) => (
+                  <div key={s.id} className="flex justify-between items-start pb-4 border-b border-line">
                     <div>
-                      <h3 className="font-semibold text-ink">{item.name}</h3>
-                      {item.variant && <p className="text-sm text-ink/60">{item.variant}</p>}
-                      <p className="text-sm text-ink/60">{t.quantity}: {item.quantity}</p>
+                      <h3 className="font-semibold text-ink">{s.nome[lingua]}</h3>
+                      <p className="text-sm text-ink/60">PDF · {s.esperienza[lingua]}</p>
                     </div>
-                    <div className="text-right">
-                      {item.originalPrice && (
-                        <p className="text-sm text-ink/40 line-through">€{item.originalPrice * item.quantity}</p>
-                      )}
-                      <p className="font-bold text-gold">€{item.price * item.quantity}</p>
-                    </div>
+                    <p className="font-bold text-gold whitespace-nowrap">{euro(s.prezzo)}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="border-t border-line pt-4 space-y-2 mb-6">
-                <div className="flex justify-between text-ink/70">
-                  <span>{t.subtotal}</span>
-                  <span>€{totalPrice}</span>
-                </div>
-                <div className="flex justify-between text-ink/70">
-                  <span>{t.vatIncluded}</span>
-                  <span>€{(totalPrice * 0.19).toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-xl font-bold text-ink pt-2 border-t border-line">
-                  <span>{t.total}</span>
-                  <span className="text-gold">€{totalPrice}</span>
-                </div>
+              <div className="flex justify-between text-xl font-bold text-ink">
+                <span>{t.totale}</span>
+                <span className="text-gold">{euro(totale)}</span>
               </div>
+              <p className="mt-2 mb-6 text-xs text-ink/55">{t.iva}</p>
 
-              {/* PayPal Button */}
-              {formValid ? (
-                <div className="mb-6">
-                  <h3 className="text-lg font-semibold text-ink mb-4">{t.payWithPaypal}</h3>
-                  <PayPalProvider>
-                    <PayPalButton
-                      productId={items.map(i => i.id).join("-")}
-                      productName={items.map(item => `${item.name} x${item.quantity}`).join(", ")}
-                      price={totalPrice}
-                      onSuccess={handlePaymentSuccess}
-                      onError={handlePaymentError}
-                    />
-                  </PayPalProvider>
-                  <p className="text-xs text-ink/50 text-center mt-4">
-                    {t.paypalNote}
-                  </p>
-                </div>
-              ) : (
-                <div className="mb-6 p-4 bg-elevated rounded-md text-center">
-                  <p className="text-ink/70 text-sm">
-                    {t.fillRequired}
-                  </p>
-                </div>
-              )}
+              {errore && <p className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-700" role="alert">{errore}</p>}
 
-              <div className="p-4 bg-elevated rounded-md">
-                <div className="flex items-center gap-3 text-ink/70">
-                  <svg className="w-6 h-6 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
-                  <span className="text-sm">{t.guarantee}</span>
-                </div>
-              </div>
+              <button
+                type="submit"
+                disabled={!valido || invio}
+                className="fp-btn w-full cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {invio ? t.attendi : t.bottone}
+              </button>
+
+              {!valido && <p className="mt-3 text-center text-xs text-ink/55">{t.manca}</p>}
+
+              <p className="mt-6 rounded-md bg-elevated p-4 text-sm text-ink/70">{t.nota}</p>
             </div>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );

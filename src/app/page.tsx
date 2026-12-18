@@ -116,10 +116,10 @@ export default function Home() {
     {
       num: "01",
       title: "FERTIGE PLÄNE",
-      price: "ab €25",
-      tag: "-50%",
+      price: "€25",
       img: "/images/services/piani-chiaro.jpg",
-      desc: "Fertige PDF-Programme für Anfänger, Fortgeschrittene und Profis. Sofortiger Download nach dem Kauf.",
+      // 18/12/2026: tolti "-50%" (mai venduti a 50 €) e "Download" (il PDF arriva per mail)
+      desc: "Fertige PDF-Trainingspläne nach Level. Nach dem Kauf kommt dein Plan sofort per E-Mail.",
       cta: "Jetzt kaufen",
     },
     {
@@ -144,10 +144,9 @@ export default function Home() {
     {
       num: "01",
       title: "SCHEDE PRONTE",
-      price: "da €25",
-      tag: "-50%",
+      price: "€25",
       img: "/images/services/piani-chiaro.jpg",
-      desc: "Programmi PDF pronti per Beginner, Intermediate e Advanced. Download immediato dopo l'acquisto.",
+      desc: "Schede PDF pronte per livello. Dopo l'acquisto la scheda arriva subito via email.",
       cta: "Acquista ora",
     },
     {

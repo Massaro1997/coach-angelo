@@ -1,82 +1,144 @@
 "use client";
 
+/*
+  Ritorno dalla cassa Stripe (18/12/2026). La pagina chiede al server com'e'
+  andata (/api/shop/conferma): il server lo chiede a Stripe e, se e' pagato,
+  manda il PDF (una volta sola, anche se il webhook arriva insieme).
+  Prima la pagina diceva "Zahlung abgeschlossen" a chiunque la aprisse e
+  prometteva "ti contatto entro 24 ore", che per un PDF non vale.
+*/
+
 import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useLanguage } from "@/context/LanguageContext";
+import { useCart } from "@/context/CartContext";
 
-const products: Record<string, { nameIt: string; nameDe: string }> = {
-  "scheda-beginner": { nameIt: "Scheda Beginner", nameDe: "Trainingsplan Anfänger" },
-  "scheda-intermediate": { nameIt: "Scheda Intermediate", nameDe: "Trainingsplan Fortgeschritten" },
-  "scheda-advanced": { nameIt: "Scheda Advanced", nameDe: "Trainingsplan Profi" },
-  "scheda-personalizzata": { nameIt: "Scheda Personalizzata", nameDe: "Personalisierter Trainingsplan" },
-  "percorso-3-mesi": { nameIt: "Percorso 3 Mesi", nameDe: "3-Monats-Coaching" },
-  "percorso-6-mesi": { nameIt: "Percorso 6 Mesi", nameDe: "6-Monats-Coaching" },
-  "percorso-1-anno": { nameIt: "Percorso 1 Anno", nameDe: "1-Jahres-Coaching" },
-};
+type Esito =
+  | { stato: "carico" }
+  | { stato: "pagato"; email: string; inviato: boolean; numero: string }
+  | { stato: "in attesa" }
+  | { stato: "non pagato" }
+  | { stato: "sconosciuto" };
+
+function Spinner() {
+  return (
+    <div className="min-h-screen bg-background pt-32 pb-20 flex items-center justify-center">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gold"></div>
+    </div>
+  );
+}
 
 function SuccessContent() {
   const searchParams = useSearchParams();
   const { language } = useLanguage();
-  const productId = searchParams.get("product");
-  const product = productId ? products[productId] : null;
-  const productName = product ? (language === 'de' ? product.nameDe : product.nameIt) : null;
+  const { clearCart } = useCart();
+  const de = language === "de";
+  const ordine = searchParams.get("ordine");
+  const sessione = searchParams.get("session_id");
+  const [esito, setEsito] = useState<Esito>({ stato: "carico" });
 
-  const t = {
-    paymentTitle1: language === 'de' ? 'Zahlung ' : 'Pagamento ',
-    paymentTitle2: language === 'de' ? 'Abgeschlossen!' : 'Completato!',
-    thankYou: language === 'de'
-      ? `Vielen Dank für Ihren Kauf${productName ? ` von "${productName}"` : ''}!`
-      : `Grazie per il tuo acquisto${productName ? ` di "${productName}"` : ''}!`,
-    nextSteps: language === 'de' ? 'Nächste Schritte:' : 'Prossimi passi:',
-    step1: language === 'de'
-      ? 'Sie erhalten eine Bestätigungs-E-Mail an die angegebene Adresse'
-      : 'Riceverai una email di conferma all\'indirizzo fornito',
-    step2: language === 'de'
-      ? 'Ich werde Sie innerhalb von 24 Stunden kontaktieren'
-      : 'Ti contatterò entro 24 ore per iniziare',
-    step3: language === 'de'
-      ? 'Bereiten Sie sich darauf vor, Ihren Körper zu transformieren!'
-      : 'Preparati a trasformare il tuo corpo!',
-    backToHome: language === 'de' ? 'Zurück zur Startseite' : 'Torna alla Home',
-  };
+  useEffect(() => {
+    if (!ordine || !sessione) {
+      setEsito({ stato: "sconosciuto" });
+      return;
+    }
+    let vivo = true;
+    let tentativi = 0;
+    const chiedi = async () => {
+      tentativi += 1;
+      const r = await fetch("/api/shop/conferma", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ordine, sessione }),
+      }).catch(() => null);
+      const dati: Esito = r ? await r.json().catch(() => ({ stato: "in attesa" })) : { stato: "in attesa" };
+      if (!vivo) return;
+      // un pagamento appena fatto puo' metterci qualche secondo
+      if (dati.stato === "in attesa" && tentativi < 4) {
+        setTimeout(chiedi, 2500);
+        return;
+      }
+      setEsito(dati);
+    };
+    chiedi();
+    return () => {
+      vivo = false;
+    };
+  }, [ordine, sessione]);
+
+  useEffect(() => {
+    if (esito.stato === "pagato") clearCart();
+    // clearCart cambia a ogni render: basta l'esito
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esito.stato]);
+
+  if (esito.stato === "carico") return <Spinner />;
+
+  let titolo: string;
+  let testo: string;
+  let nota: string | null = null;
+  let ok = false;
+
+  if (esito.stato === "pagato") {
+    ok = true;
+    titolo = de ? "Danke für deinen Kauf!" : "Grazie per l'acquisto!";
+    testo = esito.inviato
+      ? de
+        ? `Dein Trainingsplan ist per E-Mail an ${esito.email} unterwegs. Schau in ein paar Minuten auch im Spam-Ordner nach.`
+        : `La scheda sta arrivando via email a ${esito.email}. Tra qualche minuto controlla anche nello spam.`
+      : de
+        ? `Die Zahlung ist angekommen. Die E-Mail mit dem Plan konnten wir gerade nicht senden: Angelo ist informiert und schickt ihn dir an ${esito.email}.`
+        : `Il pagamento e' arrivato. La mail con la scheda non e' partita: Angelo e' avvisato e te la manda a ${esito.email}.`;
+    nota = de ? `Bestellnummer: ${esito.numero}` : `Numero ordine: ${esito.numero}`;
+  } else if (esito.stato === "in attesa") {
+    titolo = de ? "Zahlung in Bearbeitung" : "Pagamento in corso";
+    testo = de
+      ? "Sobald die Zahlung bestätigt ist, kommt dein Trainingsplan per E-Mail. Du musst nichts weiter tun."
+      : "Appena il pagamento e' confermato, la scheda arriva via email. Non devi fare altro.";
+  } else if (esito.stato === "non pagato") {
+    titolo = de ? "Zahlung nicht abgeschlossen" : "Pagamento non completato";
+    testo = de
+      ? "Es wurde nichts abgebucht. Dein Warenkorb ist noch da, du kannst es noch einmal versuchen."
+      : "Non e' stato addebitato niente. Il carrello e' ancora qui, puoi riprovare.";
+  } else {
+    titolo = de ? "Bestellung nicht gefunden" : "Ordine non trovato";
+    testo = de
+      ? "Wenn du bezahlt hast und keine E-Mail bekommst, schreib Angelo über das Kontaktformular."
+      : "Se hai pagato e non ti arriva la mail, scrivi ad Angelo dal modulo contatti.";
+  }
 
   return (
     <div className="min-h-screen bg-background pt-32 pb-20">
       <div className="max-w-2xl mx-auto px-4 text-center">
-        {/* Success Icon */}
-        <div className="w-20 h-20 mx-auto mb-8 border-2 border-gold rounded-full flex items-center justify-center">
-          <svg className="w-10 h-10 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-          </svg>
+        {ok && (
+          <div className="w-20 h-20 mx-auto mb-8 border-2 border-gold rounded-full flex items-center justify-center">
+            <svg className="w-10 h-10 text-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            </svg>
+          </div>
+        )}
+
+        <h1 className="text-3xl md:text-4xl fp-titolo text-ink mb-4">{titolo}</h1>
+        <p className="text-lg text-ink/70 mb-4">{testo}</p>
+        {nota && <p className="text-sm text-ink/55 mb-8">{nota}</p>}
+
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          {esito.stato === "non pagato" ? (
+            <Link href="/checkout" className="fp-btn">
+              {de ? "Zurück zur Kasse" : "Torna alla cassa"}
+            </Link>
+          ) : (
+            <Link href="/" className="fp-btn">
+              {de ? "Zur Startseite" : "Torna alla home"}
+            </Link>
+          )}
+          {esito.stato === "sconosciuto" && (
+            <Link href="/contatti" className="fp-btn-linea">
+              {de ? "Kontakt" : "Contatti"}
+            </Link>
+          )}
         </div>
-
-        <h1 className="text-3xl md:text-4xl fp-titolo text-ink mb-4">
-          {t.paymentTitle1}<span className="text-gold">{t.paymentTitle2}</span>
-        </h1>
-
-        <p className="text-xl text-ink/70 mb-8">
-          {t.thankYou}
-        </p>
-
-        <div className="bg-surface border border-line rounded-lg p-8 mb-8 text-left">
-          <h2 className="text-xl fp-titolo text-ink mb-4">{t.nextSteps}</h2>
-          <ul className="space-y-4 text-ink/70">
-            {[t.step1, t.step2, t.step3].map((step, idx) => (
-              <li key={idx} className="flex items-start gap-3">
-                <span className="w-6 h-6 bg-gold text-white rounded-full flex items-center justify-center flex-shrink-0 text-sm font-bold">{idx + 1}</span>
-                <span>{step}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <Link
-          href="/"
-          className="fp-btn"
-        >
-          {t.backToHome}
-        </Link>
       </div>
     </div>
   );
@@ -84,11 +146,7 @@ function SuccessContent() {
 
 export default function SuccessPage() {
   return (
-    <Suspense fallback={
-      <div className="min-h-screen bg-background pt-32 pb-20 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-gold"></div>
-      </div>
-    }>
+    <Suspense fallback={<Spinner />}>
       <SuccessContent />
     </Suspense>
   );

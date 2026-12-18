@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import Prezzi from "@/components/Prezzi";
+import { SCHEDE_PRONTE, inVendita, euro } from "@/lib/schede-pronte";
 
 /*
   Leistungen / Servizi, tema FITPRIMO (04/10/2026).
@@ -24,6 +25,12 @@ import Prezzi from "@/components/Prezzi";
   - i percorsi non vanno piu' nel carrello ma alla consulenza. Le schede
     pronte da 25 € si comprano ancora: sono un PDF, non c'e' niente da
     chiedere, e il carrello si apre da solo.
+
+  18/12/2026, schede pronte: nomi e prezzi vengono da src/lib/schede-pronte.ts.
+  Tolti il "-50%" e il prezzo barrato a 50 € (mai venduta a 50: prezzo
+  barrato inventato, § 11 PAngV e § 5 UWG), i "Video-Demonstrationen" (nel
+  PDF non ci sono) e il "Download" (il PDF arriva per mail). Una scheda senza
+  PDF si vede ma non si compra: "Bald verfügbar".
 */
 
 function Spunta() {
@@ -45,9 +52,10 @@ export default function Servizi() {
     readyPlansDesc: de
       ? "Perfekt für alle, die sofort starten wollen. Wähle dein Level und erhalte deinen Plan direkt als PDF."
       : "Perfetto per chi vuole iniziare subito. Scegli il tuo livello e ricevi la scheda direttamente in PDF.",
-    instantDownload: de ? "Sofortiger PDF Download" : "Download immediato PDF",
-    demoVideos: de ? "Video-Demonstrationen" : "Video dimostrativi esercizi",
+    perMail: de ? "PDF sofort nach dem Kauf per E-Mail" : "PDF via email subito dopo l'acquisto",
+    settimana: de ? "Fertiger Wochenplan mit Ruhetagen" : "Piano settimanale pronto, con i giorni di riposo",
     buyNow: de ? "Jetzt kaufen" : "Acquista ora",
+    presto: de ? "Bald verfügbar" : "In arrivo",
     contactNote: de ? "Fragen? Schreib mir über das Kontaktformular" : "Dubbi? Scrivimi dal form contatti",
 
     ptBadge: de ? "Nur in Köln" : "Solo a Colonia",
@@ -62,35 +70,16 @@ export default function Servizi() {
     ? ["Technik-Perfektionierung", "Maximale Motivation", "Individuelle Anpassung", "Ernährungs-Tipps"]
     : ["Perfezionamento tecnico", "Massima motivazione", "Adattamento individuale", "Consigli nutrizionali"];
 
-  const schedePronte = [
-    {
-      id: "scheda-beginner",
-      name: de ? "Anfänger Plan" : "Scheda Beginner",
-      level: de ? "Anfänger" : "Principiante",
-      experience: de ? "0-6 Monate Erfahrung" : "0-6 mesi di esperienza",
-      img: "/images/services/scheda-beginner-chiaro.jpg",
-      price: 25,
-      originalPrice: 50,
-    },
-    {
-      id: "scheda-intermediate",
-      name: de ? "Fortgeschrittenen Plan" : "Scheda Intermediate",
-      level: de ? "Fortgeschritten" : "Intermedio",
-      experience: de ? "6-18 Monate Erfahrung" : "6-18 mesi di esperienza",
-      img: "/images/services/scheda-intermediate-chiaro.jpg",
-      price: 25,
-      originalPrice: 50,
-    },
-    {
-      id: "scheda-advanced",
-      name: de ? "Profi Plan" : "Scheda Advanced",
-      level: de ? "Profi" : "Avanzato",
-      experience: de ? "> 18 Monate Erfahrung" : "> 18 mesi di esperienza",
-      img: "/images/services/scheda-advanced-chiaro-2.jpg",
-      price: 25,
-      originalPrice: 50,
-    },
-  ];
+  const lingua = de ? "de" : "it";
+  const schedePronte = SCHEDE_PRONTE.map((s) => ({
+    id: s.id,
+    name: s.nome[lingua],
+    level: s.livello[lingua],
+    experience: s.esperienza[lingua],
+    img: s.img,
+    price: s.prezzo,
+    disponibile: inVendita(s),
+  }));
 
   return (
     <div className="fp overflow-x-clip">
@@ -178,40 +167,39 @@ export default function Servizi() {
                     <span className="rounded-md bg-[#121214] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
                       {scheda.level}
                     </span>
-                    <span className="rounded-md bg-gold px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white">
-                      -50%
-                    </span>
                   </div>
                 </div>
                 <div className="flex flex-1 flex-col p-6">
                   <div className="flex items-baseline justify-between gap-3">
                     <h3 className="fp-titolo text-xl text-ink">{scheda.name}</h3>
-                    <span className="whitespace-nowrap">
-                      <span className="mr-2 text-sm text-ink/40 line-through">€{scheda.originalPrice}</span>
-                      <span className="text-xl font-extrabold text-gold">€{scheda.price}</span>
-                    </span>
+                    <span className="whitespace-nowrap text-xl font-extrabold text-gold">{euro(scheda.price)}</span>
                   </div>
                   <p className="mt-1 text-sm text-ink/55">{scheda.experience}</p>
                   <ul className="mt-5 flex-1 space-y-3 text-[15px] text-ink/75">
-                    <li className="flex items-center gap-3"><Spunta />{t.instantDownload}</li>
-                    <li className="flex items-center gap-3"><Spunta />{t.demoVideos}</li>
+                    <li className="flex items-center gap-3"><Spunta />{t.perMail}</li>
+                    <li className="flex items-center gap-3"><Spunta />{t.settimana}</li>
                   </ul>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      addItem({
-                        id: scheda.id,
-                        name: scheda.name,
-                        price: scheda.price,
-                        originalPrice: scheda.originalPrice,
-                        type: "scheda-pronta",
-                        variant: scheda.level,
-                      })
-                    }
-                    className="fp-btn-linea mt-7 w-full cursor-pointer"
-                  >
-                    {t.buyNow}
-                  </button>
+                  {scheda.disponibile ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addItem({
+                          id: scheda.id,
+                          name: scheda.name,
+                          price: scheda.price,
+                          type: "scheda-pronta",
+                          variant: scheda.level,
+                        })
+                      }
+                      className="fp-btn-linea mt-7 w-full cursor-pointer"
+                    >
+                      {t.buyNow}
+                    </button>
+                  ) : (
+                    <span className="fp-btn-linea mt-7 w-full cursor-default opacity-50" aria-disabled="true">
+                      {t.presto}
+                    </span>
+                  )}
                 </div>
               </article>
             ))}

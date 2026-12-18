@@ -14,6 +14,7 @@ import {
   abbonamentoDi,
 } from "@/lib/stripe";
 import { avvisaIncasso, avvisaAddebitoFallito } from "@/lib/avvisi-incasso";
+import { consegnaOrdine } from "@/lib/negozio";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +49,13 @@ export async function POST(req: NextRequest) {
     evento.type === "checkout.session.async_payment_succeeded"
   ) {
     const sess = evento.data.object as Stripe.Checkout.Session;
+
+    // Scheda pronta comprata sul sito (18/12/2026): manda il PDF.
+    const ordineId = sess.metadata?.ordineId;
+    if (ordineId && sess.payment_status !== "unpaid") {
+      await consegnaOrdine(ordineId, sess);
+    }
+
     const pagamentoId = sess.metadata?.pagamentoId;
     if (pagamentoId && sess.payment_status !== "unpaid") {
       const pag =

@@ -2,9 +2,9 @@
 // Ottimizzati per evitare spam filters
 
 import { TELEFONO, TELEFONO_HREF, WHATSAPP_HREF } from "@/lib/contatto";
+import { ANBIETER } from "@/lib/anbieter";
 
 const BASE_URL = "https://www.fitprimo.de";
-const LOGO_URL = `${BASE_URL}/logo-bianco.png`;
 
 // Stili comuni - semplificati per evitare spam
 const styles = {
@@ -202,350 +202,235 @@ export function contactNotificationEmail(data: {
   `;
 }
 
-// Template per notifica nuovo ordine (al proprietario)
-export function orderNotificationEmail(data: {
-  firstName: string;
-  lastName: string;
+// ---------------------------------------------------------------- schede pronte
+// 18/12/2026: le mail del negozio, rifatte. Prima erano in italiano anche per
+// i clienti tedeschi, col marchio "Coach Angelo" e la promessa dei video
+// dimostrativi che nel PDF non ci sono.
+//
+// La mail al cliente e' nella lingua del sito al momento dell'acquisto e vale
+// anche come:
+// - Kaufbeleg (Kleinbetragsrechnung, § 33 UStDV): venditore con indirizzo,
+//   data, cosa, importo, nota § 19 UStG;
+// - conferma su supporto durevole del consenso alla perdita del recesso per
+//   un contenuto digitale (§ 312f Abs. 3 BGB).
+
+export interface RigaScheda {
+  nome: string;
+  prezzo: number;
+}
+
+export interface DatiMailScheda {
+  lingua: "de" | "it";
+  nome: string;
+  numero: string;
+  data: Date;
+  righe: RigaScheda[];
+  totale: number;
+}
+
+const eur2 = (n: number) =>
+  `${n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+
+function testiScheda(d: DatiMailScheda) {
+  const vorname = vornameDa(d.nome);
+  const de = d.lingua === "de";
+  const giorno = d.data.toLocaleDateString(de ? "de-DE" : "it-IT", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "Europe/Berlin",
+  });
+  const venditore = `${ANBIETER.name}, FitPrimo, ${ANBIETER.strasse}, ${ANBIETER.ort}`;
+  // WhatsApp con un testo da cliente, non quello della consulenza gratuita
+  const whatsapp = `https://wa.me/${numeroWhatsApp(TELEFONO)}?text=${encodeURIComponent(
+    de
+      ? "Hallo Angelo, ich habe einen Trainingsplan gekauft und eine Frage."
+      : "Ciao Angelo, ho comprato una scheda e ho una domanda."
+  )}`;
+  return {
+    whatsapp,
+    vorname,
+    giorno,
+    venditore,
+    oggetto: de
+      ? d.righe.length > 1
+        ? "Deine Trainingspläne von FitPrimo"
+        : "Dein Trainingsplan von FitPrimo"
+      : d.righe.length > 1
+        ? "Le tue schede FitPrimo"
+        : "La tua scheda FitPrimo",
+    saluto: de ? `Hallo${vorname ? ` ${vorname}` : ""}!` : `Ciao${vorname ? ` ${vorname}` : ""}!`,
+    sotto: de ? "Danke für deinen Kauf." : "Grazie per l'acquisto.",
+    allegato: de
+      ? `Im Anhang findest du ${d.righe.length > 1 ? "deine Trainingspläne" : "deinen Trainingsplan"} als PDF. Speicher ${d.righe.length > 1 ? "sie" : "ihn"} am besten gleich auf dem Handy, dann ${d.righe.length > 1 ? "hast du sie" : "hast du ihn"} im Studio dabei.`
+      : `In allegato trovi ${d.righe.length > 1 ? "le tue schede" : "la tua scheda"} in PDF. ${d.righe.length > 1 ? "Salvale" : "Salvala"} subito sul telefono, cosi' in palestra ${d.righe.length > 1 ? "le hai" : "ce l'hai"} con te.`,
+    domande: de ? "Fragen zum Plan oder zur Technik?" : "Domande sulla scheda o sulla tecnica?",
+    domandeTesto: de
+      ? "Schreib Angelo auf WhatsApp oder ruf ihn an:"
+      : "Scrivi ad Angelo su WhatsApp o chiamalo:",
+    belegTitolo: de ? "Kaufbeleg" : "Ricevuta d'acquisto",
+    bestellnummer: de ? "Bestellnummer" : "Numero ordine",
+    datum: de ? "Datum" : "Data",
+    gesamt: de ? "Gesamt" : "Totale",
+    ust: de
+      ? "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."
+      : "Nessuna IVA: piccola impresa ai sensi del § 19 UStG tedesco.",
+    verkaeufer: de ? "Verkäufer" : "Venditore",
+    widerruf: de
+      ? "Du hast beim Kauf ausdrücklich zugestimmt, dass wir dir den Plan vor Ablauf der Widerrufsfrist schicken, und bestätigt, dass du damit dein Widerrufsrecht verlierst."
+      : "Al momento dell'acquisto hai acconsentito espressamente a ricevere la scheda prima della fine del periodo di recesso e hai confermato di sapere che cosi' perdi il diritto di recesso.",
+    agb: de ? "AGB und Widerrufsbelehrung" : "Termini e informativa sul recesso",
+    firma: de ? "Viel Erfolg beim Training!" : "Buon allenamento!",
+    piede: de
+      ? "Du bekommst diese E-Mail, weil du auf fitprimo.de einen Trainingsplan gekauft hast."
+      : "Ricevi questa email perche' hai comprato una scheda su fitprimo.de.",
+  };
+}
+
+export function schedaProntaOggetto(d: DatiMailScheda): string {
+  return testiScheda(d).oggetto;
+}
+
+export function schedaProntaEmail(d: DatiMailScheda) {
+  const t = testiScheda(d);
+  const righe = d.righe
+    .map(
+      (r) => `
+              <tr>
+                <td style="padding: 8px 0; border-bottom: 1px solid #333; color: #e5e5e5; font-size: 14px;">${esc(r.nome)} (PDF)</td>
+                <td style="padding: 8px 0; border-bottom: 1px solid #333; color: #e5e5e5; font-size: 14px; text-align: right; white-space: nowrap;">${eur2(r.prezzo)}</td>
+              </tr>`
+    )
+    .join("");
+
+  return `
+    <!DOCTYPE html>
+    <html lang="${d.lingua}">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>${t.oggetto}</title>
+    </head>
+    <body style="margin: 0; padding: 20px; background-color: #0a0a0a;">
+      <div style="${styles.container}">
+        <div style="${styles.header}">
+          <img src="${LOGO_FITPRIMO_URL}" alt="FitPrimo" width="220" style="width: 220px; max-width: 100%; height: auto;" />
+        </div>
+
+        <div style="${styles.content}">
+          <div style="text-align: center; margin-bottom: 25px;">
+            <h2 style="color: #ffffff; font-size: 24px; margin: 0 0 8px 0;">${esc(t.saluto)}</h2>
+            <p style="color: #a3a3a3; font-size: 15px; margin: 0;">${t.sotto}</p>
+          </div>
+
+          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
+            <p style="color: #e5e5e5; line-height: 1.7; margin: 0; font-size: 15px;">${t.allegato}</p>
+          </div>
+
+          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
+            <h3 style="color: #ffffff; font-size: 16px; margin: 0 0 10px 0;">${t.domande}</h3>
+            <p style="color: #a3a3a3; line-height: 1.6; margin: 0 0 10px 0; font-size: 14px;">${t.domandeTesto}</p>
+            <p style="margin: 6px 0; font-size: 14px;">
+              <a href="${t.whatsapp}" style="color: #22c55e; text-decoration: none;">WhatsApp: ${TELEFONO}</a>
+            </p>
+            <p style="margin: 6px 0; font-size: 14px;">
+              <a href="${TELEFONO_HREF}" style="color: #ff2b3a; text-decoration: none;">${d.lingua === "de" ? "Telefon" : "Telefono"}: ${TELEFONO}</a>
+            </p>
+          </div>
+
+          <div style="background-color: #171717; border-radius: 12px; padding: 20px;">
+            <h3 style="color: #ffffff; font-size: 15px; margin: 0 0 12px 0;">${t.belegTitolo}</h3>
+            <p style="color: #a3a3a3; font-size: 13px; line-height: 1.6; margin: 0 0 10px 0;">
+              ${t.bestellnummer}: ${esc(d.numero)}<br>
+              ${t.datum}: ${t.giorno}
+            </p>
+            <table style="width: 100%; border-collapse: collapse;">
+              ${righe}
+              <tr>
+                <td style="padding: 12px 0 0 0; color: #ffffff; font-weight: bold; font-size: 14px;">${t.gesamt}</td>
+                <td style="padding: 12px 0 0 0; color: #ff2b3a; font-weight: bold; font-size: 16px; text-align: right; white-space: nowrap;">${eur2(d.totale)}</td>
+              </tr>
+            </table>
+            <p style="color: #a3a3a3; font-size: 12px; line-height: 1.6; margin: 12px 0 0 0;">
+              ${t.ust}<br>
+              ${t.verkaeufer}: ${esc(t.venditore)}
+            </p>
+            <p style="color: #a3a3a3; font-size: 12px; line-height: 1.6; margin: 12px 0 0 0;">
+              ${t.widerruf}
+              <a href="${BASE_URL}/termini#widerruf" style="color: #ff2b3a; text-decoration: none;">${t.agb}</a>
+            </p>
+          </div>
+        </div>
+
+        <div style="${styles.footer}">
+          <p style="color: #a3a3a3; font-size: 13px; margin: 0 0 8px 0;">${t.firma}</p>
+          <p style="color: #888; font-size: 13px; margin: 0;">Angelo, FitPrimo</p>
+          <p style="color: #666; font-size: 11px; line-height: 1.6; margin: 15px 0 0 0;">
+            <a href="${BASE_URL}" style="color: #888; text-decoration: none;">www.fitprimo.de</a>
+            &nbsp;·&nbsp;
+            <a href="${BASE_URL}/impressum" style="color: #888; text-decoration: none;">Impressum</a><br>
+            ${t.piede}
+          </p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+}
+
+/** La stessa mail in solo testo. */
+export function schedaProntaText(d: DatiMailScheda): string {
+  const t = testiScheda(d);
+  return [
+    t.saluto,
+    "",
+    t.sotto,
+    t.allegato,
+    "",
+    t.domande,
+    `WhatsApp: ${t.whatsapp}`,
+    `${d.lingua === "de" ? "Telefon" : "Telefono"}: ${TELEFONO}`,
+    "",
+    `${t.belegTitolo}`,
+    `${t.bestellnummer}: ${d.numero}`,
+    `${t.datum}: ${t.giorno}`,
+    ...d.righe.map((r) => `${r.nome} (PDF): ${eur2(r.prezzo)}`),
+    `${t.gesamt}: ${eur2(d.totale)}`,
+    t.ust,
+    `${t.verkaeufer}: ${t.venditore}`,
+    "",
+    t.widerruf,
+    `${t.agb}: ${BASE_URL}/termini#widerruf`,
+    "",
+    t.firma,
+    "Angelo, FitPrimo",
+    `${BASE_URL} · Impressum: ${BASE_URL}/impressum`,
+  ].join("\n");
+}
+
+/** Avviso interno (ad Angelo e Calogero) di una scheda venduta. */
+export function schedaVendutaAvviso(d: {
+  nome: string;
   email: string;
-  phone?: string | null;
-  address?: string | null;
-  city?: string | null;
-  postalCode?: string | null;
-  country?: string;
-  items: Array<{ name: string; variant?: string; price: number; quantity: number }>;
-  totalPrice: number;
-  paypalOrderId?: string | null;
+  numero: string;
+  righe: RigaScheda[];
+  totale: number;
+  pdfInviato: boolean;
+  errore?: string | null;
 }) {
-  const itemsHtml = data.items
-    .map(
-      (item) => `
-      <tr>
-        <td style="padding: 12px 0; border-bottom: 1px solid #333;">
-          <div style="color: #ffffff;">${item.name}</div>
-          ${item.variant ? `<div style="color: #888; font-size: 13px;">${item.variant}</div>` : ""}
-        </td>
-        <td style="padding: 12px 0; border-bottom: 1px solid #333; text-align: center; color: #888;">
-          x${item.quantity}
-        </td>
-        <td style="padding: 12px 0; border-bottom: 1px solid #333; text-align: right; color: #e30613;">
-          ${(item.price * item.quantity).toFixed(2)} EUR
-        </td>
-      </tr>
-    `
-    )
-    .join("");
-
+  const righe = d.righe.map((r) => `<li>${esc(r.nome)}: ${eur2(r.prezzo)}</li>`).join("");
   return `
-    <!DOCTYPE html>
-    <html lang="it">
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Nuovo ordine da ${data.firstName} ${data.lastName}</title>
-    </head>
-    <body style="margin: 0; padding: 20px; background-color: #0a0a0a;">
-      <div style="${styles.container}">
-        <!-- Header con Logo -->
-        <div style="${styles.header}">
-          <img src="${LOGO_URL}" alt="Coach Angelo" style="max-width: 180px; height: auto;" />
-        </div>
-
-        <!-- Content -->
-        <div style="${styles.content}">
-          <div style="text-align: center; margin-bottom: 25px;">
-            <span style="display: inline-block; background-color: rgba(34, 197, 94, 0.15); color: #22c55e; padding: 6px 14px; border-radius: 20px; font-size: 12px; text-transform: uppercase; margin-bottom: 15px;">
-              Nuovo Ordine
-            </span>
-            <h2 style="color: #ffffff; font-size: 22px; margin: 10px 0 0 0;">
-              Hai ricevuto un nuovo ordine
-            </h2>
-            <p style="color: #e30613; font-size: 28px; font-weight: bold; margin: 10px 0 0 0;">
-              ${data.totalPrice.toFixed(2)} EUR
-            </p>
-          </div>
-
-          <!-- Customer Info -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <h3 style="color: #e30613; font-size: 13px; text-transform: uppercase; margin: 0 0 15px 0;">
-              Dati Cliente
-            </h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              <tr>
-                <td style="padding: 6px 0; color: #888; width: 100px;">Nome:</td>
-                <td style="padding: 6px 0; color: #ffffff;">${data.firstName} ${data.lastName}</td>
-              </tr>
-              <tr>
-                <td style="padding: 6px 0; color: #888;">Email:</td>
-                <td style="padding: 6px 0;"><a href="mailto:${data.email}" style="color: #e30613; text-decoration: none;">${data.email}</a></td>
-              </tr>
-              ${data.phone ? `
-              <tr>
-                <td style="padding: 6px 0; color: #888;">Telefono:</td>
-                <td style="padding: 6px 0;"><a href="tel:${data.phone}" style="color: #e30613; text-decoration: none;">${data.phone}</a></td>
-              </tr>
-              ` : ""}
-              ${data.address ? `
-              <tr>
-                <td style="padding: 6px 0; color: #888;">Indirizzo:</td>
-                <td style="padding: 6px 0; color: #ffffff;">${data.address}, ${data.postalCode} ${data.city}, ${data.country}</td>
-              </tr>
-              ` : ""}
-            </table>
-          </div>
-
-          <!-- Order Items -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <h3 style="color: #e30613; font-size: 13px; text-transform: uppercase; margin: 0 0 15px 0;">
-              Prodotti
-            </h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${itemsHtml}
-              <tr>
-                <td colspan="2" style="padding: 15px 0 0 0; color: #ffffff; font-weight: bold;">
-                  TOTALE
-                </td>
-                <td style="padding: 15px 0 0 0; text-align: right; color: #e30613; font-weight: bold; font-size: 18px;">
-                  ${data.totalPrice.toFixed(2)} EUR
-                </td>
-              </tr>
-            </table>
-          </div>
-
-          ${data.paypalOrderId ? `
-          <div style="background-color: #171717; border-radius: 12px; padding: 15px; margin-bottom: 20px;">
-            <span style="color: #888; font-size: 12px;">PAYPAL ORDER ID</span>
-            <div style="color: #ffffff; font-family: monospace; margin-top: 4px; font-size: 13px;">${data.paypalOrderId}</div>
-          </div>
-          ` : ""}
-
-          <!-- Action Button -->
-          <div style="text-align: center; margin-top: 25px;">
-            <a href="mailto:${data.email}" style="${styles.button}">
-              Contatta Cliente
-            </a>
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div style="${styles.footer}">
-          <p style="color: #666; font-size: 12px; margin: 0;">
-            Coach Angelo Fitness - angelocoach.com
-          </p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-}
-
-// Template conferma ordine (al cliente)
-export function orderConfirmationEmail(data: {
-  firstName: string;
-  items: Array<{ name: string; variant?: string; price: number; quantity: number }>;
-  totalPrice: number;
-}) {
-  const itemsHtml = data.items
-    .map(
-      (item) => `
-      <tr>
-        <td style="padding: 10px 0; border-bottom: 1px solid #333;">
-          <div style="color: #ffffff;">${item.name}</div>
-          ${item.variant ? `<div style="color: #888; font-size: 13px;">${item.variant}</div>` : ""}
-        </td>
-        <td style="padding: 10px 0; border-bottom: 1px solid #333; text-align: center; color: #888;">
-          x${item.quantity}
-        </td>
-        <td style="padding: 10px 0; border-bottom: 1px solid #333; text-align: right; color: #e30613;">
-          ${(item.price * item.quantity).toFixed(2)} EUR
-        </td>
-      </tr>
-    `
-    )
-    .join("");
-
-  return `
-    <!DOCTYPE html>
-    <html lang="it">
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Ordine confermato - Coach Angelo</title>
-    </head>
-    <body style="margin: 0; padding: 20px; background-color: #0a0a0a;">
-      <div style="${styles.container}">
-        <!-- Header con Logo -->
-        <div style="${styles.header}">
-          <img src="${LOGO_URL}" alt="Coach Angelo" style="max-width: 180px; height: auto;" />
-        </div>
-
-        <!-- Content -->
-        <div style="${styles.content}">
-          <!-- Success Message -->
-          <div style="text-align: center; margin-bottom: 25px;">
-            <div style="color: #22c55e; font-size: 48px; margin-bottom: 15px;">&#10003;</div>
-            <h2 style="color: #ffffff; font-size: 24px; margin: 0 0 8px 0;">
-              Grazie, ${data.firstName}!
-            </h2>
-            <p style="color: #a3a3a3; font-size: 15px; margin: 0;">
-              Il tuo ordine e stato ricevuto con successo.
-            </p>
-          </div>
-
-          <!-- Order Summary -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <h3 style="color: #e30613; font-size: 13px; text-transform: uppercase; margin: 0 0 15px 0;">
-              Riepilogo Ordine
-            </h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${itemsHtml}
-              <tr>
-                <td colspan="2" style="padding: 15px 0 0 0; color: #ffffff; font-weight: bold;">
-                  TOTALE
-                </td>
-                <td style="padding: 15px 0 0 0; text-align: right; color: #e30613; font-weight: bold; font-size: 18px;">
-                  ${data.totalPrice.toFixed(2)} EUR
-                </td>
-              </tr>
-            </table>
-          </div>
-
-          <!-- Next Steps -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <h3 style="color: #ffffff; font-size: 16px; margin: 0 0 12px 0;">
-              Prossimi Passi
-            </h3>
-            <p style="color: #a3a3a3; line-height: 1.6; margin: 0; font-size: 14px;">
-              Ti contattero entro 24 ore per iniziare il tuo percorso di trasformazione.
-            </p>
-          </div>
-
-          <!-- Contact Info -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px;">
-            <h3 style="color: #ffffff; font-size: 15px; margin: 0 0 12px 0;">
-              Hai domande? Contattami!
-            </h3>
-            <p style="margin: 8px 0; font-size: 14px;">
-              <a href="mailto:info@angelocoach.com" style="color: #e30613; text-decoration: none;">
-                Email: info@angelocoach.com
-              </a>
-            </p>
-            <p style="margin: 8px 0; font-size: 14px;">
-              <a href="https://instagram.com/am_fitprimo" style="color: #e30613; text-decoration: none;">
-                Instagram: @am_fitprimo
-              </a>
-            </p>
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div style="${styles.footer}">
-          <p style="color: #a3a3a3; font-size: 13px; margin: 0 0 8px 0;">
-            A presto!
-          </p>
-          <p style="color: #888; font-size: 13px; margin: 0;">
-            Coach Angelo
-          </p>
-          <p style="color: #666; font-size: 11px; margin: 15px 0 0 0;">
-            Coach Angelo Fitness - angelocoach.com<br>
-            <a href="https://angelocoach.com" style="color: #666; text-decoration: none;">angelocoach.com</a>
-          </p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-}
-
-// Template conferma ordine scheda pronta con PDF (al cliente)
-export function schedaProntaEmail(data: {
-  firstName: string;
-  schedaName: string;
-  schedaLevel: string;
-}) {
-  return `
-    <!DOCTYPE html>
-    <html lang="it">
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Ecco la tua Scheda - Coach Angelo</title>
-    </head>
-    <body style="margin: 0; padding: 20px; background-color: #0a0a0a;">
-      <div style="${styles.container}">
-        <!-- Header con Logo -->
-        <div style="${styles.header}">
-          <img src="${LOGO_URL}" alt="Coach Angelo" style="max-width: 180px; height: auto;" />
-        </div>
-
-        <!-- Content -->
-        <div style="${styles.content}">
-          <!-- Success Message -->
-          <div style="text-align: center; margin-bottom: 25px;">
-            <div style="color: #22c55e; font-size: 48px; margin-bottom: 15px;">&#127942;</div>
-            <h2 style="color: #ffffff; font-size: 24px; margin: 0 0 8px 0;">
-              Ciao ${data.firstName}!
-            </h2>
-            <p style="color: #a3a3a3; font-size: 15px; margin: 0;">
-              Ecco la tua scheda di allenamento!
-            </p>
-          </div>
-
-          <!-- Scheda Info -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px; text-align: center;">
-            <div style="display: inline-block; background-color: rgba(227, 6, 19, 0.15); color: #e30613; padding: 6px 14px; border-radius: 20px; font-size: 12px; text-transform: uppercase; margin-bottom: 15px;">
-              ${data.schedaLevel}
-            </div>
-            <h3 style="color: #ffffff; font-size: 20px; margin: 0 0 10px 0;">
-              ${data.schedaName}
-            </h3>
-            <p style="color: #a3a3a3; font-size: 14px; margin: 0;">
-              Trovi il PDF allegato a questa email
-            </p>
-          </div>
-
-          <!-- Instructions -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <h3 style="color: #ffffff; font-size: 16px; margin: 0 0 12px 0;">
-              Come usare la tua scheda
-            </h3>
-            <ul style="color: #a3a3a3; line-height: 1.8; margin: 0; padding-left: 20px; font-size: 14px;">
-              <li>Scarica e salva il PDF sul tuo telefono</li>
-              <li>Segui gli esercizi nell'ordine indicato</li>
-              <li>Rispetta i tempi di recupero</li>
-              <li>Guarda i video dimostrativi per la tecnica corretta</li>
-            </ul>
-          </div>
-
-          <!-- Contact Info -->
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px;">
-            <h3 style="color: #ffffff; font-size: 15px; margin: 0 0 12px 0;">
-              Hai domande sulla scheda?
-            </h3>
-            <p style="margin: 8px 0; font-size: 14px;">
-              <a href="mailto:info@angelocoach.com" style="color: #e30613; text-decoration: none;">
-                Email: info@angelocoach.com
-              </a>
-            </p>
-          </div>
-        </div>
-
-        <!-- Footer -->
-        <div style="${styles.footer}">
-          <p style="color: #a3a3a3; font-size: 13px; margin: 0 0 8px 0;">
-            Buon allenamento!
-          </p>
-          <p style="color: #888; font-size: 13px; margin: 0;">
-            Coach Angelo
-          </p>
-          <p style="color: #666; font-size: 11px; margin: 15px 0 0 0;">
-            Coach Angelo Fitness - angelocoach.com<br>
-            <a href="https://angelocoach.com" style="color: #666; text-decoration: none;">angelocoach.com</a>
-          </p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+    <div style="font-family:system-ui,sans-serif;font-size:14px;line-height:1.6">
+      <p>Scheda pronta venduta sul sito, ordine <strong>${esc(d.numero)}</strong>.</p>
+      <p>Cliente: <strong>${esc(d.nome)}</strong>, <a href="mailto:${esc(d.email)}">${esc(d.email)}</a></p>
+      <ul>${righe}</ul>
+      <p>Incassati: <strong>${eur2(d.totale)}</strong> (Stripe)</p>
+      ${
+        d.pdfInviato
+          ? `<p style="color:#15803d">PDF mandato al cliente.</p>`
+          : `<p style="color:#b91c1c"><strong>Il PDF NON e' partito.</strong> Mandalo a mano al cliente.${d.errore ? `<br><span style="color:#666;font-size:12px">${esc(d.errore)}</span>` : ""}</p>`
+      }
+    </div>`;
 }
 
 /*

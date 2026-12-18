@@ -5,15 +5,7 @@
 // Kleinunternehmer (§ 19 UStG): nessuna USt-IdNr da indicare.
 
 import { useLanguage } from "@/context/LanguageContext";
-
-const ANBIETER = {
-  name: "Angelo Magliarisi",
-  marchio: "FitPrimo – Personal Training",
-  strasse: "Freiheitsring 1",
-  ort: "50226 Frechen",
-  telefon: "+49 176 93193043",
-  email: "magliarisiangelo912@gmail.com",
-};
+import { ANBIETER } from "@/lib/anbieter";
 
 export default function Impressum() {
   const { language } = useLanguage();

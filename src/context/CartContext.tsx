@@ -50,6 +50,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const addItem = (newItem: Omit<CartItem, "quantity">) => {
     setItems((prev) => {
       const existingIndex = prev.findIndex((item) => item.id === newItem.id);
+      // Una scheda pronta e' un PDF: due copie non servono (18/12/2026).
+      if (existingIndex >= 0 && newItem.type === "scheda-pronta") return prev;
       if (existingIndex >= 0) {
         const updated = [...prev];
         updated[existingIndex].quantity += 1;

@@ -3,6 +3,7 @@
 import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
 import Link from "next/link";
+import { euro } from "@/lib/schede-pronte";
 
 export default function CartSidebar() {
   const { items, removeItem, updateQuantity, totalPrice, isOpen, setIsOpen } = useCart();
@@ -80,29 +81,30 @@ export default function CartSidebar() {
                     </button>
                   </div>
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-3">
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                        className="w-8 h-8 rounded-md bg-elevated text-ink flex items-center justify-center hover:bg-elevated/70 border border-line transition-colors"
-                      >
-                        -
-                      </button>
-                      <span className="text-ink font-medium">{item.quantity}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                        className="w-8 h-8 rounded-md bg-elevated text-ink flex items-center justify-center hover:bg-elevated/70 border border-line transition-colors"
-                      >
-                        +
-                      </button>
-                    </div>
-                    <div className="text-right">
-                      {item.originalPrice && (
-                        <p className="text-sm text-ink/40 line-through">{(item.originalPrice * item.quantity).toFixed(2)}</p>
-                      )}
-                      <p className="font-bold text-gold">{(item.price * item.quantity).toFixed(2)}</p>
-                    </div>
+                    {/* Una scheda pronta e' un PDF: niente quantita' (18/12/2026).
+                        Niente piu' prezzo barrato: il "-50%" non era vero. */}
+                    {item.type === "scheda-pronta" ? (
+                      <span className="text-sm text-ink/60">PDF</span>
+                    ) : (
+                      <div className="flex items-center space-x-3">
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          className="w-8 h-8 rounded-md bg-elevated text-ink flex items-center justify-center hover:bg-elevated/70 border border-line transition-colors"
+                        >
+                          -
+                        </button>
+                        <span className="text-ink font-medium">{item.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          className="w-8 h-8 rounded-md bg-elevated text-ink flex items-center justify-center hover:bg-elevated/70 border border-line transition-colors"
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
+                    <p className="font-bold text-gold">{euro(item.price * item.quantity)}</p>
                   </div>
                 </div>
               ))}
@@ -115,7 +117,7 @@ export default function CartSidebar() {
           <div className="border-t border-line p-6 space-y-4">
             <div className="flex justify-between items-center">
               <span className="text-ink/70">{totalText}</span>
-              <span className="text-2xl font-black text-gold">{totalPrice.toFixed(2)}</span>
+              <span className="text-2xl font-black text-gold">{euro(totalPrice)}</span>
             </div>
             <Link
               href="/checkout"

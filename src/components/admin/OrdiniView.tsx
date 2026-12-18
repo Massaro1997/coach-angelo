@@ -25,6 +25,8 @@ export interface Ordine {
   totalPrice: number;
   paypalOrderId: string | null;
   paypalStatus: string | null;
+  stripeSessionId: string | null;
+  consegnatoAt: string | null;
   createdAt: string;
   status: string;
 }
@@ -44,7 +46,30 @@ function statoTono(o: Ordine): { label: string; tone: string } {
   if (o.status === "completed" || o.paypalStatus === "COMPLETED")
     return { label: "pagato", tone: "green" };
   if (o.status === "cancelled") return { label: "annullato", tone: "red" };
-  return { label: "in attesa", tone: "amber" };
+  // dal 18/12/2026 l'ordine nasce quando il cliente va alla cassa Stripe:
+  // "pending" vuol dire che non ha (ancora) pagato
+  return { label: "non pagato", tone: "amber" };
+}
+
+const numero = (id: string) => `FP-${id.slice(-8).toUpperCase()}`;
+
+function RimandaPdf({ id }: { id: string }) {
+  const [stato, setStato] = useState<"" | "invio" | "ok" | "errore">("");
+  async function rimanda() {
+    setStato("invio");
+    const r = await fetch(`/api/admin/ordini/${id}/pdf`, { method: "POST" }).catch(() => null);
+    setStato(r?.ok ? "ok" : "errore");
+  }
+  return (
+    <button
+      type="button"
+      onClick={rimanda}
+      disabled={stato === "invio"}
+      className="mt-1 text-[12px] font-[600] text-crm-blu hover:underline disabled:opacity-50"
+    >
+      {stato === "invio" ? "Invio…" : stato === "ok" ? "PDF rimandato" : stato === "errore" ? "Non partito, riprova" : "Rimanda il PDF"}
+    </button>
+  );
 }
 
 export default function OrdiniView() {
@@ -75,7 +100,7 @@ export default function OrdiniView() {
         <Card>
           <EmptyState
             titolo="Nessun ordine ricevuto."
-            testo="Qui compaiono gli acquisti dei pacchetti dal sito."
+            testo="Qui compaiono le schede pronte comprate dal sito."
             icon={<Receipt className="h-8 w-8" />}
           />
         </Card>
@@ -95,6 +120,11 @@ export default function OrdiniView() {
                       {o.firstName} {o.lastName}
                     </p>
                     <Badge tone={st.tone}>{st.label}</Badge>
+                    {o.status === "completed" && (
+                      <Badge tone={o.consegnatoAt ? "green" : "red"}>
+                        {o.consegnatoAt ? "PDF inviato" : "PDF non inviato"}
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1 break-words text-[13px] text-crm-testo">{o.email}</p>
                   {(o.address || o.city) && (
@@ -116,8 +146,9 @@ export default function OrdiniView() {
                     {eur(o.totalPrice)}
                   </p>
                   <p className="mt-0.5 text-[12px] tabular-nums text-crm-spento">
-                    {dataOra(o.createdAt)}
+                    {numero(o.id)} · {dataOra(o.createdAt)}
                   </p>
+                  {o.status === "completed" && o.stripeSessionId && <RimandaPdf id={o.id} />}
                 </div>
               </div>
             );
