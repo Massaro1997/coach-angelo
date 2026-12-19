@@ -3,6 +3,7 @@
 
 import { TELEFONO, TELEFONO_HREF, WHATSAPP_HREF } from "@/lib/contatto";
 import { ANBIETER } from "@/lib/anbieter";
+import { guscioChiaro, paragrafo, titoletto, riquadro, bottone, rigaConto, tabellaConto } from "@/lib/mail-chiara";
 
 const BASE_URL = "https://www.fitprimo.de";
 
@@ -266,8 +267,10 @@ function testiScheda(d: DatiMailScheda) {
       : `In allegato trovi ${d.righe.length > 1 ? "le tue schede" : "la tua scheda"} in PDF. ${d.righe.length > 1 ? "Salvale" : "Salvala"} subito sul telefono, cosi' in palestra ${d.righe.length > 1 ? "le hai" : "ce l'hai"} con te.`,
     domande: de ? "Fragen zum Plan oder zur Technik?" : "Domande sulla scheda o sulla tecnica?",
     domandeTesto: de
-      ? "Schreib Angelo auf WhatsApp oder ruf ihn an:"
-      : "Scrivi ad Angelo su WhatsApp o chiamalo:",
+      ? "Antworte einfach auf diese E-Mail oder schreib Angelo direkt:"
+      : "Rispondi a questa email o scrivi direttamente ad Angelo:",
+    bottone: de ? "Angelo auf WhatsApp schreiben" : "Scrivi ad Angelo su WhatsApp",
+    chiama: de ? "Oder ruf ihn an" : "Oppure chiamalo",
     belegTitolo: de ? "Kaufbeleg" : "Ricevuta d'acquisto",
     bestellnummer: de ? "Bestellnummer" : "Numero ordine",
     datum: de ? "Datum" : "Data",
@@ -293,89 +296,36 @@ export function schedaProntaOggetto(d: DatiMailScheda): string {
 
 export function schedaProntaEmail(d: DatiMailScheda) {
   const t = testiScheda(d);
-  const righe = d.righe
-    .map(
-      (r) => `
-              <tr>
-                <td style="padding: 8px 0; border-bottom: 1px solid #333; color: #e5e5e5; font-size: 14px;">${esc(r.nome)} (PDF)</td>
-                <td style="padding: 8px 0; border-bottom: 1px solid #333; color: #e5e5e5; font-size: 14px; text-align: right; white-space: nowrap;">${eur2(r.prezzo)}</td>
-              </tr>`
-    )
-    .join("");
+  // 19/12/2026: guscio chiaro come il sito (src/lib/mail-chiara.ts), prima era nera.
+  const righe = d.righe.map((r) => rigaConto(`${esc(r.nome)} (PDF)`, eur2(r.prezzo))).join("");
+  const corpo = [
+    paragrafo(t.allegato),
+    titoletto(t.domande),
+    paragrafo(t.domandeTesto),
+    bottone(t.whatsapp, t.bottone),
+    paragrafo(`${t.chiama}: <a href="${TELEFONO_HREF}" style="color: #121214; font-weight: 700; text-decoration: none;">${TELEFONO}</a>`),
+    titoletto(t.belegTitolo),
+    riquadro(
+      `${t.bestellnummer}: <strong style="color: #121214;">${esc(d.numero)}</strong><br>${t.datum}: ${t.giorno}` +
+        `<div style="height: 8px; line-height: 8px; font-size: 0;">&nbsp;</div>` +
+        tabellaConto(righe + rigaConto(t.gesamt, eur2(d.totale), true)) +
+        `<p style="margin: 14px 0 0 0; font-size: 12px; line-height: 1.6; color: #71717a;">${t.ust}<br>${t.verkaeufer}: ${esc(t.venditore)}</p>`
+    ),
+    paragrafo(
+      `${t.widerruf} <a href="${BASE_URL}/termini#widerruf" style="color: #c1000f; text-decoration: underline;">${t.agb}</a>`,
+      true
+    ),
+  ].join("\n");
 
-  return `
-    <!DOCTYPE html>
-    <html lang="${d.lingua}">
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>${t.oggetto}</title>
-    </head>
-    <body style="margin: 0; padding: 20px; background-color: #0a0a0a;">
-      <div style="${styles.container}">
-        <div style="${styles.header}">
-          <img src="${LOGO_FITPRIMO_URL}" alt="FitPrimo" width="220" style="width: 220px; max-width: 100%; height: auto;" />
-        </div>
-
-        <div style="${styles.content}">
-          <div style="text-align: center; margin-bottom: 25px;">
-            <h2 style="color: #ffffff; font-size: 24px; margin: 0 0 8px 0;">${esc(t.saluto)}</h2>
-            <p style="color: #a3a3a3; font-size: 15px; margin: 0;">${t.sotto}</p>
-          </div>
-
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <p style="color: #e5e5e5; line-height: 1.7; margin: 0; font-size: 15px;">${t.allegato}</p>
-          </div>
-
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px; margin-bottom: 20px;">
-            <h3 style="color: #ffffff; font-size: 16px; margin: 0 0 10px 0;">${t.domande}</h3>
-            <p style="color: #a3a3a3; line-height: 1.6; margin: 0 0 10px 0; font-size: 14px;">${t.domandeTesto}</p>
-            <p style="margin: 6px 0; font-size: 14px;">
-              <a href="${t.whatsapp}" style="color: #22c55e; text-decoration: none;">WhatsApp: ${TELEFONO}</a>
-            </p>
-            <p style="margin: 6px 0; font-size: 14px;">
-              <a href="${TELEFONO_HREF}" style="color: #ff2b3a; text-decoration: none;">${d.lingua === "de" ? "Telefon" : "Telefono"}: ${TELEFONO}</a>
-            </p>
-          </div>
-
-          <div style="background-color: #171717; border-radius: 12px; padding: 20px;">
-            <h3 style="color: #ffffff; font-size: 15px; margin: 0 0 12px 0;">${t.belegTitolo}</h3>
-            <p style="color: #a3a3a3; font-size: 13px; line-height: 1.6; margin: 0 0 10px 0;">
-              ${t.bestellnummer}: ${esc(d.numero)}<br>
-              ${t.datum}: ${t.giorno}
-            </p>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${righe}
-              <tr>
-                <td style="padding: 12px 0 0 0; color: #ffffff; font-weight: bold; font-size: 14px;">${t.gesamt}</td>
-                <td style="padding: 12px 0 0 0; color: #ff2b3a; font-weight: bold; font-size: 16px; text-align: right; white-space: nowrap;">${eur2(d.totale)}</td>
-              </tr>
-            </table>
-            <p style="color: #a3a3a3; font-size: 12px; line-height: 1.6; margin: 12px 0 0 0;">
-              ${t.ust}<br>
-              ${t.verkaeufer}: ${esc(t.venditore)}
-            </p>
-            <p style="color: #a3a3a3; font-size: 12px; line-height: 1.6; margin: 12px 0 0 0;">
-              ${t.widerruf}
-              <a href="${BASE_URL}/termini#widerruf" style="color: #ff2b3a; text-decoration: none;">${t.agb}</a>
-            </p>
-          </div>
-        </div>
-
-        <div style="${styles.footer}">
-          <p style="color: #a3a3a3; font-size: 13px; margin: 0 0 8px 0;">${t.firma}</p>
-          <p style="color: #888; font-size: 13px; margin: 0;">Angelo, FitPrimo</p>
-          <p style="color: #666; font-size: 11px; line-height: 1.6; margin: 15px 0 0 0;">
-            <a href="${BASE_URL}" style="color: #888; text-decoration: none;">www.fitprimo.de</a>
-            &nbsp;·&nbsp;
-            <a href="${BASE_URL}/impressum" style="color: #888; text-decoration: none;">Impressum</a><br>
-            ${t.piede}
-          </p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+  return guscioChiaro({
+    lingua: d.lingua,
+    titolo: t.oggetto,
+    saluto: esc(t.saluto),
+    sotto: t.sotto,
+    corpo,
+    chiusura: t.firma,
+    piede: t.piede,
+  });
 }
 
 /** La stessa mail in solo testo. */
@@ -388,6 +338,7 @@ export function schedaProntaText(d: DatiMailScheda): string {
     t.allegato,
     "",
     t.domande,
+    t.domandeTesto,
     `WhatsApp: ${t.whatsapp}`,
     `${d.lingua === "de" ? "Telefon" : "Telefono"}: ${TELEFONO}`,
     "",

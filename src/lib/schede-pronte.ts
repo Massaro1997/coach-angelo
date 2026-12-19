@@ -45,7 +45,9 @@ export const SCHEDE_PRONTE: SchedaPronta[] = [
     livello: { de: "Fortgeschritten", it: "Intermedio" },
     esperienza: { de: "6 bis 18 Monate Erfahrung", it: "6-18 mesi di esperienza" },
     prezzo: 25,
-    file: null,
+    // 19/12/2026: PDF provvisorio scritto da noi (scripts/genera-scheda.py), non
+    // ancora quello di Angelo. Quando manda il suo, si sostituisce il file.
+    file: "Intermedio.pdf",
     allegato: "FitPrimo-Trainingsplan-Fortgeschritten.pdf",
     img: "/images/services/scheda-intermediate-chiaro.jpg",
   },
@@ -55,7 +57,8 @@ export const SCHEDE_PRONTE: SchedaPronta[] = [
     livello: { de: "Profi", it: "Avanzato" },
     esperienza: { de: "Über 18 Monate Erfahrung", it: "Oltre 18 mesi di esperienza" },
     prezzo: 25,
-    file: null,
+    // 19/12/2026: provvisorio come sopra.
+    file: "Avanzato.pdf",
     allegato: "FitPrimo-Trainingsplan-Profi.pdf",
     img: "/images/services/scheda-advanced-chiaro-2.jpg",
   },
